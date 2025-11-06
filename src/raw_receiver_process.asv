@@ -1,0 +1,70 @@
+function rx_bits = raw_receiver_process(rx_signal, meta)
+% RAW_RECEIVER_PROCESS Demodulates the received signal without any equalization.
+%
+% Inputs:
+%   - rx_signal: The received signal from the channel.
+%   - meta: Metadata from the transmitter.
+%
+% Output:
+%   - rx_bits: The recovered bit stream.
+
+    Nfft = meta.Nfft;
+    Ncp = meta.Ncp;
+    symbols = meta.symbols;
+    
+    % --- Reshape the received signal into OFDM symbols ---
+    len_ofdm_symbol = Nfft + Ncp;
+    rx_ofdm_blocks = reshape(rx_signal, len_ofdm_symbol, symbols);
+    
+    recovered_symbols_stream = [];
+    
+    for s = 1:symbols
+        % --- Remove CP and convert to frequency domain ---
+        rx_ofdm_symbol_no_cp = rx_ofdm_blocks(Ncp+1:end, s);
+        rx_freq_domain = fftshift(fft(rx_ofdm_symbol_no_cp));
+        
+        % --- Get data subcarriers (all except DC and pilots) ---
+        all_idx = (1:Nfft).';
+        all_idx(all_idx == 1) = []; % Remove DC subcarrier
+        all_idx(meta.pilots_all) = []; % Remove pilot subcarriers
+        
+        rx_symbols = rx_freq_domain(all_idx);
+        
+        recovered_symbols_stream = [recovered_symbols_stream; rx_symbols];
+    end
+    
+    % --- Convert symbols to bits ---
+    rx_bits = symbols2bits(recovered_symbols_stream, meta.modulation);
+
+    % --- Helper function for demodulating to bits ---
+    function bits = symbols2bits(symbols, modulation)
+        % This is a simplified version for the raw receiver
+        switch upper(modulation)
+            case 'BPSK'
+                bits = (real(symbols) > 0);
+            case 'QPSK'
+                bits = zeros(length(symbols), 2);
+                bits(:,1) = (real(symbols) > 0);
+                bits(:,2) = (imag(symbols) > 0);
+                bits = bits(:);
+            case '16QAM'
+                bits = zeros(length(symbols), 4);
+                bits(:,1) = (real(symbols) > 0);
+                bits(:,2) = (abs(real(symbols)) < 2);
+                bits(:,3) = (imag(symbols) > 0);
+                bits(:,4) = (abs(imag(symbols)) < 2);
+                bits = bits(:);
+            case '64QAM'
+                bits = zeros(length(symbols), 6);
+                bits(:,1) = (real(symbols) > 0);
+                bits(:,2) = (abs(real(symbols)) < 4);
+                bits(:,3) = (abs(real(symbols)) < 2);
+                bits(:,4) = (imag(symbols) > 0);
+                bits(:,5) = (abs(imag(symbols)) < 4);
+                bits(:,6) = (abs(imag(symbols)) < 2);
+                bits = bits(:);
+            otherwise
+                error('Unsupported modulation scheme.');
+        end
+    end
+end
